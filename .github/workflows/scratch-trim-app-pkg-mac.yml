@@ -1,4 +1,4 @@
-# SCRATCH, never merged: the Mac app of the review head, signed with a throwaway certificate made on the runner, without secrets or publishing
+# SCRATCH, never merged: the Mac app of main without the two PRs, signed with a throwaway certificate made on the runner, without secrets or publishing
 name: Scratch trim app package Mac
 on:
   push:
@@ -7,8 +7,8 @@ on:
 permissions: { contents: read }
 env:
   {
-    REF: 262074f8a28f6b58a517cbf480c596cb118ca322,
-    ORCA_LOCAL_BUILD_VERSION: 1.4.327-adhoc.202612290100,
+    REF: da8e8100f878d2707900477efd06c6be7897cca0,
+    ORCA_LOCAL_BUILD_VERSION: 1.4.327-adhoc.202612290101,
     CSC_IDENTITY_AUTO_DISCOVERY: 'false',
     ORCA_BACKGROUND_LAUNCH: '1',
     NODE_OPTIONS: --max-old-space-size=4096
