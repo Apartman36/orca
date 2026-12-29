@@ -1,1 +1,1 @@
-{ "script": "takeover", "pkgRun": "", "mainRun": "", "jobs": [{ "os": "ubuntu-24.04", "rounds": "0", "kinds": "control" }] }
+{ "script": "takeover", "pkgRun": "52529196583", "mainRun": "52544804814", "jobs": [{ "os": "macos-15", "rounds": "0", "kinds": "upgrade main" }] }
