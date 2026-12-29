@@ -45,6 +45,19 @@ for (const os of [...new Set(all.map((r) => r.os))].sort()) {
       block.push(`${k} has ${s.length} of 3 rounds`)
     }
   }
+  // Every answer a worker gave on Bun, in any session and version, must be the same.
+  const answers = {}
+  for (const r of all.filter((x) => x.os === os)) {
+    for (const p of [r.notes.plugin1, r.notes['plugin-after'], r.notes['plugin-again']].filter((x) => x?.bun)) {
+      for (const [api, v] of Object.entries(p.apis)) {
+        ;((answers[api] ??= {})[v.replace(/bp-\w+/g, 'bp')] ??= []).push(`${r.kind} ${r.round}`)
+      }
+    }
+  }
+  console.log(`plugin on Bun: ${Object.keys(answers).length} APIs, throwing ${JSON.stringify(Object.entries(answers).filter(([, v]) => Object.keys(v).some((x) => /^THROW|^TIMEOUT/.test(x))).map(([k]) => k))}`)
+  for (const [api, v] of Object.entries(answers).filter(([, x]) => Object.keys(x).length > 1)) {
+    block.push(`plugin answers differ for ${api}: ${JSON.stringify(v).slice(0, 400)}`)
+  }
   console.log(`left after control: ${JSON.stringify([...left])}`)
   console.log(`runtime hashes: ${JSON.stringify(Object.fromEntries(Object.entries(hashes).map(([k, v]) => [k, [...v]])))}`)
   const h = Object.values(hashes).map((x) => [...x])

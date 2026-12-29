@@ -20,9 +20,19 @@ BLOCKING for a system, if it happens in an upgrade or reverse session and in no 
 - after the last quit an agent process is alive, more than one terminal service runs, or a kind of process is left that no control
   session leaves.
 
+The plugin's answers are compared between all its runs on Bun, in every session and version; one that differs is BLOCKING.
+
 What also happens in control is reported as "same as today". Repeated lines on reattaching to a busy terminal are known on every version
 and are reported, not judged. An agent whose turn is cut short by the switch passes if its chat says so and works; whether it finished
 is reported for each kind of session.
 
 NEW holds more than the two PRs: everything on main since 1.4.326. A blocking result is therefore first checked against a build of main.
 A fault of the script or the runner is named, and that round is run once more. Nothing else is rerun or left out.
+
+Settled after the trial (52474270879, control only), before any counted round:
+
+- Agents keep running after the app quits, by design, and finish their turn. So both chats are now closed before the last quit, and
+  "closing the chats ends their agents" is a step. No agent may be alive after the last quit.
+- 1.4.326 runs the plugin on its Electron Node at the first start and on Bun later, so answers are compared between Bun runs only.
+- The chat the test adds after the first listing is left out of the session list comparison.
+- Kinds of leftover processes are program names (with Orca's inner program), for Orca's own programs, terminals and agents only.

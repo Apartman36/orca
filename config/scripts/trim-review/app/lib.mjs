@@ -121,6 +121,19 @@ const runtimeHash = () =>
   fs.existsSync(RUNTIME)
     ? createHash('sha256').update(fs.readFileSync(RUNTIME)).digest('hex').slice(0, 16)
     : 'none'
+/** Orca's own programs, its terminals and agents; not the system's, nor this script's helpers. */
+export const isOurs = (p, ud) =>
+  p.ppid !== process.pid &&
+  (/orca/i.test(p.cmd ?? p.exe ?? '') || (p.cmd ?? '').toLowerCase().includes(ud.toLowerCase()))
+/** The program's name, and which of Orca's inner programs it is. */
+export const nameOf = (p) => {
+  const c = p.cmd ?? p.exe ?? '',
+    q = /^(?:"([^"]+)"|(.*?\.exe)|(\S+))/i.exec(c)
+  const inner = /--orca-internal-child (\S+)|([\w-]+-entry)\.js|--type=([\w-]+)|(claude-stub)/.exec(c)
+  return [(q?.[1] ?? q?.[2] ?? q?.[3] ?? '').split(/[\\/]/).at(-1), inner?.slice(1).find(Boolean)]
+    .filter(Boolean)
+    .join(' ')
+}
 /** A process's command without what differs from session to session. */
 export const kindOf = (p, ud) =>
   (p.cmd ?? p.exe ?? '')

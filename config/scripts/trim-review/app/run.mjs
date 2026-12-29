@@ -164,7 +164,7 @@ const vault = async (o) => {
     s.model
   ]
   const list = all
-    .filter((s) => !/hello from round/.test(j(s)))
+    .filter((s) => !/hello from round|count-up for|after the switch/.test(j(s)))
     .map(row)
     .sort((a, b) => (j(a) < j(b) ? -1 : 1))
   const search = {}
@@ -392,8 +392,8 @@ async function session(spec) {
       need(o.plugin, 'the plugin has no key')
       const x = await usePlugin(o)
       fs.writeFileSync(join(OUT, `${id}-plugin-1.json`), JSON.stringify(x, null, 1))
-      n.plugin1 = { count: Object.keys(x.apis).length, exe: x.exe, bun: x.bun }
-      need(n.plugin1.count > 40, j(x))
+      n.plugin1 = x
+      need(Object.keys(x.apis).length > 40, j(x))
       return x
     })
     before = await step('session list and search', async () => {
@@ -629,12 +629,10 @@ async function session(spec) {
       await step(`${w}: the plugin runs`, async () => {
         const x = await usePlugin(o)
         fs.writeFileSync(join(OUT, `${id}-plugin-${w}.json`), JSON.stringify(x, null, 1))
-        n[`plugin-${w}`] = { exe: x.exe, bun: x.bun }
+        n[`plugin-${w}`] = x
         need(plug, 'nothing to compare')
-        const d = [...new Set([...Object.keys(plug.apis), ...Object.keys(x.apis)])].filter(
-          (k) => k !== 'version' && plug.apis[k] !== x.apis[k]
-        )
-        need(!d.length, j(d.map((k) => [k, plug.apis[k], x.apis[k]])))
+        need(Object.keys(x.apis).length === Object.keys(plug.apis).length, j(x))
+        need(x.bun, `the worker is not on Bun: ${x.exe}`)
         return x.exe
       })
       await step(`${w}: old message kept, new one arrives`, async () => {
@@ -698,15 +696,24 @@ async function session(spec) {
     if (n.errors.length) {
       say('log lines', j(n.errors, 3000))
     }
+    await step('closing the chats ends their agents', async () => {
+      for (const c of [C.id, A.id]) {
+        await o.rpc('agentSession.close', { sessionId: c }, 60000)
+      }
+      await until('the agents end', () => !Object.keys(agents(o)).length, 60000, 1000).catch((e) => {
+        throw new Error(`${e.message} ${j(agents(o))}`)
+      })
+    })
     await step('the app quits', async () => {
       const q = await o.quit()
       need(!q.forced, j(q))
       return q
     })
     await step('no process is left over', async () => {
-      await sleep(15000)
+      await sleep(30000)
       const all = ours()
-      n.left = all.map((p) => L.kindOf(p, o.ud)).sort()
+      n.leftFull = all.map((p) => L.kindOf(p, o.ud)).sort()
+      n.left = [...new Set(all.filter((p) => L.isOurs(p, o.ud)).map(L.nameOf))].sort()
       n.agentsLeft = agents(o, all)
       need(!Object.keys(n.agentsLeft).length, `agents left ${j(n.agentsLeft)} ${j(n.left, 3000)}`)
       need(o.daemons().length === 1, `terminal services ${j(o.daemons())}`)

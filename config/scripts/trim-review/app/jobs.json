@@ -1,1 +1,1 @@
-{ "pkgRun": "", "jobs": [{ "os": "ubuntu-24.04", "rounds": "0", "kinds": "control" }, { "os": "windows-2025", "rounds": "0", "kinds": "control" }] }
+{"pkgRun": "52474270913", "jobs": [{"os": "ubuntu-24.04", "rounds": "1 2 3", "kinds": "control upgrade reverse"}, {"os": "windows-2025", "rounds": "1 2 3", "kinds": "control upgrade reverse"}]}
