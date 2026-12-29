@@ -1,0 +1,316 @@
+// LAB ONLY. TAKEOVER.md: node takeover.mjs <round> <control|upgrade|reverse|main|mainrev ...>
+import * as fs from 'node:fs'
+import { join } from 'node:path'
+import * as L from './lib.mjs'
+import { dump } from './inside.mjs'
+const { say, sleep, j, need, until, alive, Orca } = L,
+  { OLD, NEW, MAIN, OUT } = process.env
+const [round, ...kinds] = process.argv.slice(2)
+const MAX_OPENS = 3
+const text = (f) => {
+  try {
+    return fs.readFileSync(f, 'utf8').trim()
+  } catch {
+    return ''
+  }
+}
+const count = (f) => {
+  for (const end = Date.now() + 1500; Date.now() < end;) {
+    const v = +text(f)
+    if (v) {
+      return v
+    }
+  }
+  return 0
+}
+/** Missing, repeated and backward numbers between the first and the last kept line. */
+const lines = (all, tag) => {
+  const n = all
+    .map((l) => new RegExp(`^${tag}(\\d+)# abcdefghijklmnopqrstuvwxyz$`).exec(l)?.[1])
+    .filter(Boolean)
+    .map(Number)
+  const seen = new Set(n)
+  let first = Infinity,
+    last = 0,
+    missing = 0
+  for (const v of n) {
+    first = Math.min(first, v)
+    last = Math.max(last, v)
+  }
+  for (let i = first; i <= last; i++) {
+    missing += seen.has(i) ? 0 : 1
+  }
+  return { first, last, kept: n.length, missing, repeated: n.length - seen.size, backward: n.filter((v, i) => i && v < n[i - 1]).length }
+}
+{
+  // The checker must see one lost and one doubled line.
+  const g = Array.from({ length: 50 }, (_, i) => `P${i + 1}# abcdefghijklmnopqrstuvwxyz`)
+  need(
+    lines(g, 'P').missing === 0 && lines(g.toSpliced(20, 1), 'P').missing === 1 && lines(g.toSpliced(20, 0, g[20]), 'P').repeated === 1,
+    'line checker is blind'
+  )
+}
+const gen = join(L.HERE, 'gen.cjs')
+const cmd = (...a) => a.map((x) => `"${x}"`).join(' ')
+const terms = async (o) => (await o.rpc('terminal.list', {})).terminals
+const handle = async (o, T) =>
+  (await until(`terminal ${T.name}`, async () => (await terms(o)).find((x) => x.tabId === T.tabId), 30000)).handle
+const send = async (o, T, t) => o.rpc('terminal.send', { terminal: await handle(o, T), text: t, enter: true })
+/** The shell's own PID and a variable only that shell knows. */
+const ask = async (o, T) => {
+  const f = join(o.x, `${T.name}.pid`)
+  fs.rmSync(f, { force: true })
+  await send(o, T, `echo "$$ $LABVAR" > "${f}"`)
+  const [pid, v] = (await until(`${T.name} answers`, () => text(f), 60000)).split(' ')
+  return { pid: +pid, v }
+}
+const make = async (o, name) => {
+  const { terminal } = await o.rpc(
+    'terminal.create',
+    { worktree: `id:${o.wt}`, title: name, focus: true, presentation: 'focused' },
+    60000
+  )
+  const T = { name }
+  T.tabId =
+    terminal.tabId ??
+    (await until('its tab', async () => (await terms(o)).find((x) => x.handle === terminal.handle)?.tabId))
+  await sleep(1500)
+  await send(o, T, `LABVAR=v-${name}`)
+  T.pid = (await ask(o, T)).pid
+  return T
+}
+const contents = async (o, T) => {
+  for (let i = 0; i < 4 && (await o.page.locator('[role=dialog]:visible, [role=alertdialog]:visible').count()); i++) {
+    await o.page.keyboard.press('Escape')
+    await sleep(300)
+  }
+  await o.page.locator(`[data-testid="sortable-tab"][data-tab-id="${T.tabId}"]`).first().click({ timeout: 90000 })
+  await o.page.locator(`.terminal-pane-root[data-terminal-tab-id="${T.tabId}"] .xterm`).first().waitFor()
+  await sleep(1200)
+  return until(
+    'a readable terminal',
+    async () => {
+      const d = await dump(o.page)
+      return d.lines.length && d.lines.map((l) => l[0])
+    },
+    30000,
+    500
+  )
+}
+const services = (ud) => L.procs().filter((p) => /daemon-entry/.test(p.cmd ?? '') && (p.cmd ?? '').includes(ud))
+/** What this start said about the running service. */
+const decision = (log) => ({
+  took: /Live handover completed \((\d+) session[^)]*\)/.exec(log)?.[0] ?? null,
+  kept: [...log.matchAll(/Keeping the running terminal daemon: cannot take over in place \((.*)\)$/gm)].map((m) => m[1]),
+  notes: [...new Set([...log.matchAll(/^\[daemon\] (?!Keeping|Live handover).{0,200}/gm)].map((m) => m[0]))].slice(0, 12),
+  fallback: [...log.matchAll(/terminal host fallback reason=([\w-]+)/g)].map((m) => m[1])
+})
+async function session(kind) {
+  const [first, second] = { control: [OLD, OLD], upgrade: [OLD, NEW], reverse: [NEW, OLD], main: [OLD, MAIN], mainrev: [MAIN, OLD] }[kind]
+  const id = `${round}-t-${kind}`,
+    n = { opens: [], first, second },
+    r = { id, kind, round: +round, os: `${process.platform}-${process.arch}`, steps: [], notes: n }
+  const o = new Orca(L.newProfile(id)),
+    T = {}
+  const step = async (name, f, fatal) => {
+    const t = Date.now()
+    try {
+      const v = await Promise.race([f(), sleep(600000).then(() => Promise.reject(new Error('no end after 10 minutes')))])
+      r.steps.push({ name, ok: true, ms: Date.now() - t })
+      say('PASS', id, name, j(v ?? '', 1400))
+      return v
+    } catch (e) {
+      r.steps.push({ name, ok: false, error: String(e.message ?? e).slice(0, 1200) })
+      say('FAIL', id, name, String(e.stack ?? e).slice(0, 1800))
+      await o.shot(`${id}-${name.replace(/\W+/g, '-').slice(0, 40)}`)
+      if (fatal) {
+        throw e
+      }
+    }
+  }
+  const base = new Set(L.procs().map((p) => p.pid))
+  const ours = () => L.procs().filter((p) => !base.has(p.pid) && L.isOurs(p, o.ud))
+  const sameShells = async () => {
+    const bad = []
+    for (const k of ['a', 'b']) {
+      const x = await ask(o, T[k])
+      if (x.pid !== T[k].pid || x.v !== `v-${k}`) {
+        bad.push(`${k} was ${T[k].pid}, is ${j(x)}`)
+      }
+    }
+    for (const k of ['p', 'm']) {
+      if (!alive(T[k].pid) || !alive(T[k].gen)) {
+        bad.push(`${k} shell ${T[k].pid} alive ${alive(T[k].pid)}, its program ${T[k].gen} alive ${alive(T[k].gen)}`)
+      }
+    }
+    need(!bad.length, bad.join('; '))
+  }
+  /** Reads the running terminals; the slow one must reach back to before the app was closed. */
+  const noGap = async (at, tag, ended) => {
+    const out = {}
+    for (const [k, name, t] of [['m', 'mid', 'M'], ['p', 'paced', 'P']]) {
+      const goal = count(join(o.x, `${name}.at`))
+      const d = await until(
+        `${name} catches up`,
+        async () => {
+          const x = await contents(o, T[k])
+          return lines(x, t).last >= goal && x
+        },
+        60000,
+        500
+      )
+      fs.writeFileSync(join(OUT, `${id}-${tag}-${name}.txt`), d.join('\n'))
+      out[name] = { ...lines(d, t), atQuit: at[name] }
+      out[name].covers = out[name].first <= at[name]
+      if (ended) {
+        out[name].written = JSON.parse(text(join(o.x, `${name}.last`))).n
+      }
+    }
+    need(!out.mid.missing && !out.paced.missing && out.paced.covers, j(out))
+    need(!ended || Object.values(out).every((x) => x.last === x.written), j(out))
+    return out
+  }
+  try {
+    await step(
+      `${first} set up, terminals at work`,
+      async () => {
+        n.install1 = L.install(first)
+        await o.open()
+        need(o.version === first, `version ${o.version}`)
+        await sleep(3000)
+        for (const k of ['a', 'b', 'p', 'm']) {
+          T[k] = await make(o, k)
+        }
+        await send(o, T.a, `clear; ${cmd(process.execPath, gen, 'fixed', o.x)}`)
+        await send(o, T.p, cmd(process.execPath, gen, 'paced', o.x))
+        await send(o, T.m, cmd(process.execPath, gen, 'mid', o.x))
+        await until('both write', () => count(join(o.x, 'paced.at')) > 60 && count(join(o.x, 'mid.at')) > 300, 60000)
+        T.p.gen = +text(join(o.x, 'paced.pid'))
+        T.m.gen = +text(join(o.x, 'mid.pid'))
+        n.service1 = services(o.ud).map((p) => ({ pid: p.pid, ppid: p.ppid, cmd: L.kindOf(p, o.ud) }))
+        n.daemons1 = o.daemons()
+        n.first = decision(o.log)
+        need(n.daemons1.length === 1 && n.daemons1[0].app === first, j([n.daemons1, n.service1]))
+        return { service: n.service1, first: n.first }
+      },
+      true
+    )
+    const original = n.daemons1[0].pid
+    let took = false
+    for (let i = 1; i <= MAX_OPENS + 1; i++) {
+      const settled = took || i > MAX_OPENS
+      const e = { i }
+      n.opens.push(e)
+      const at = {}
+      await step(
+        `open ${i} of ${second}`,
+        async () => {
+          e.before = o.daemons()[0]
+          at.paced = count(join(o.x, 'paced.at'))
+          at.mid = count(join(o.x, 'mid.at'))
+          const q = await o.quit()
+          need(!q.forced, `the app did not quit ${j(q)}`)
+          if (i === 1) {
+            e.install = L.install(second)
+          }
+          await sleep(1500)
+          const mark = o.log.length
+          await o.open()
+          need(o.version === second, `version ${o.version}`)
+          e.ready = o.readyMs
+          const said = () => {
+            const d = decision(o.log.slice(mark))
+            return (d.took || d.kept.length) && d
+          }
+          await until('its decision', said, 45000, 250).catch(() => {})
+          e.waited = Date.now() - o.openedAt
+          await sleep(3000)
+          e.said = decision(o.log.slice(mark))
+          await until('one service', () => o.daemons().length === 1 && services(o.ud).length === 1, 30000).catch(() => {})
+          e.after = o.daemons()
+          e.running = services(o.ud).map((p) => ({ pid: p.pid, ppid: p.ppid, cmd: L.kindOf(p, o.ud) }))
+          return e
+        },
+        true
+      )
+      await step(`open ${i}: the service was taken over or kept for a stated reason`, async () => {
+        need(e.after.length === 1 && e.running.length === 1 && e.after[0].pid === e.running[0].pid, j(e))
+        const now = e.after[0]
+        if (e.said.took) {
+          need(now.pid !== e.before.pid && now.app === second && !alive(e.before.pid), j(e))
+        } else {
+          need(now.pid === e.before.pid && now.app === e.before.app, j(e))
+          need(now.app === second || e.said.kept.length, `kept without a stated reason ${j(e)}`)
+        }
+        return { from: e.before, to: now, said: e.said }
+      })
+      took ||= !!e.said.took
+      await step(`open ${i}: every shell has the same PID`, sameShells)
+      await step(`open ${i}: no line is missing`, async () => (e.lines = await noGap(at, i)))
+      // After a takeover the app is opened once more; a control needs no second try.
+      if (settled || (first === second && i === 2)) {
+        break
+      }
+    }
+    n.took = took
+    n.original = { pid: original, alive: alive(original) }
+    await step('the earlier contents are there', async () => {
+      const f = (await contents(o, T.a)).map((l) => /^fixed (\d+) 日本 café$/.exec(l)?.[1]).filter(Boolean).map(Number)
+      need(f.length === 300 && f.every((v, i) => v === i + 1), `${f.length} of 300`)
+    })
+    await step('a new terminal', async () => {
+      T.n = await make(o, 'n')
+      const x = await ask(o, T.n)
+      need(x.pid === T.n.pid && x.v === 'v-n', j(x))
+    })
+    await step('the last lines are there', async () => {
+      const at = { paced: count(join(o.x, 'paced.at')), mid: count(join(o.x, 'mid.at')) }
+      for (const k of ['paced', 'mid']) {
+        fs.writeFileSync(join(o.x, `${k}.stop`), '')
+        await until(`${k} ends`, () => text(join(o.x, `${k}.last`)), 60000)
+      }
+      await sleep(2000)
+      return noGap(at, 'end', true)
+    })
+    await step('closing the terminals ends their shells', async () => {
+      const shells = Object.values(T).map((t) => t.pid)
+      for (const t of Object.values(T)) {
+        await o.rpc('terminal.close', { terminal: await handle(o, t) }, 60000)
+      }
+      await until('the shells end', () => !shells.some(alive), 60000).catch((e) => {
+        throw new Error(`${e.message} alive ${shells.filter(alive)}`)
+      })
+    })
+    await step('the app quits', async () => {
+      const q = await o.quit()
+      need(!q.forced, j(q))
+    })
+    await step('at most one service is left', async () => {
+      await sleep(30000)
+      const all = ours()
+      n.leftFull = all.map((p) => `${p.pid} ${p.ppid} ${L.kindOf(p, o.ud)}`)
+      n.left = all.map(L.nameOf).sort()
+      need(services(o.ud).length <= 1 && (!took || !alive(original)), j(n.leftFull))
+      return n.left
+    })
+  } catch (e) {
+    r.stopped = String(e.message ?? e).slice(0, 400)
+  } finally {
+    fs.writeFileSync(join(OUT, `${id}-app.log`), o.log.slice(-3e6))
+    try {
+      o.destroy()
+      for (const p of Object.values(T).flatMap((t) => [t.pid, t.gen])) {
+        L.kill(p)
+      }
+    } catch (e) {
+      say('destroy', e.message)
+    }
+    fs.writeFileSync(join(OUT, `${id}.json`), JSON.stringify(r, null, 1))
+    await sleep(2000)
+  }
+  say('SESSION', id, r.steps.filter((s) => s.ok).length, 'of', r.steps.length, 'took over', n.took, r.stopped ?? '')
+}
+for (const k of kinds) {
+  await session(k)
+}
+process.exit(0)
