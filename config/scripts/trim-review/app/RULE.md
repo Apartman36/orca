@@ -1,0 +1,28 @@
+# The packaged desktop app: published 1.4.326 and a build of 262074f8a28 on the same profile
+
+OLD: published v1.4.326. NEW: 262074f8a28 packaged by scratch-trim-app-pkg.yml, unsigned, version 1.4.327-adhoc.202612290100.
+Scripts are copied from lab/up of nwparker/scratch-real-upgrade. Added: a chat agent streaming a 60 s turn when the app quits, a plugin
+worker that tries 70-odd Node and Bun APIs, a hash of the bundled orca-runtime after each install, and a list of processes left at the end.
+The burst timing is removed: nothing here is a speed test.
+
+One round has three sessions, each with a fresh profile: control (OLD -> OLD), upgrade (OLD -> NEW, then NEW closed and opened again) and
+reverse (NEW -> OLD, then closed and opened again). The order rotates. Counted rounds are 1 to 3 on each system. Round 0 is a trial of
+the script and counts for nothing.
+
+A session is valid only if the app reports the version expected after each install. The bundled runtime's hash must be equal in every
+install of one version and must differ between the two versions.
+
+BLOCKING for a system, if it happens in an upgrade or reverse session and in no control session there:
+
+- any step fails. The steps cover: the app opens and quits; the same shells answer; no line is missing; earlier terminal contents are
+  there; chat history, mail, session list and search are kept and work; a new terminal works; the plugin gives the same answers;
+- the running agent is still "working" 180 s after the app opens, runs twice in one chat, or its chat gives no new answer;
+- after the last quit an agent process is alive, more than one terminal service runs, or a kind of process is left that no control
+  session leaves.
+
+What also happens in control is reported as "same as today". Repeated lines on reattaching to a busy terminal are known on every version
+and are reported, not judged. An agent whose turn is cut short by the switch passes if its chat says so and works; whether it finished
+is reported for each kind of session.
+
+NEW holds more than the two PRs: everything on main since 1.4.326. A blocking result is therefore first checked against a build of main.
+A fault of the script or the runner is named, and that round is run once more. Nothing else is rerun or left out.

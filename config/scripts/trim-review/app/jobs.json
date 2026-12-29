@@ -1,0 +1,1 @@
+{ "pkgRun": "", "jobs": [{ "os": "ubuntu-24.04", "rounds": "0", "kinds": "control" }, { "os": "windows-2025", "rounds": "0", "kinds": "control" }] }

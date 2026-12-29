@@ -1,0 +1,91 @@
+# SCRATCH, never merged: packages the review head as dev-channel-{linux,win}-build.yml do, without secrets, signing or publishing
+name: Scratch trim app package
+on:
+  push:
+    branches: [nwparker/scratch-trim-review]
+    paths: [config/scripts/trim-review/app/pkg-go]
+permissions: { contents: read }
+env:
+  REF: 262074f8a28f6b58a517cbf480c596cb118ca322
+  VERSION: 1.4.327-adhoc.202612290100
+  ORCA_ADHOC_BUILD_VERSION: 1.4.327-adhoc.202612290100
+  ORCA_BACKGROUND_LAUNCH: '1'
+  NODE_OPTIONS: --max-old-space-size=4096
+jobs:
+  linux:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    env: { ORCA_LINUX_ADHOC: '1' }
+    steps:
+      - uses: actions/checkout@v6
+        with: { ref: '${{ env.REF }}', persist-credentials: false }
+      - run: sudo apt-get update && sudo apt-get install -y python3-gi gir1.2-atspi-2.0 at-spi2-core xclip xdotool rpm
+      - uses: pnpm/setup@v2
+        with: { install: false }
+      - uses: actions/setup-node@v6
+        with: { node-version-file: package.json, package-manager-cache: false }
+      - run: |
+          for h in orca-terminal-host orca-sidecar; do node config/scripts/native-build/build-$h.mjs; done
+          npm install -g node-gyp@11.5.0
+          echo "npm_config_node_gyp=$(npm root -g)/node-gyp/bin/node-gyp.js" >> "$GITHUB_ENV"
+      - run: bash .github/scripts/install-desktop-dependencies.sh
+      - uses: ./.github/actions/install-mobile-dependencies
+      - uses: ./.github/actions/build-bun-aot-runtime-asset
+      - uses: ./.github/actions/prepare-wayland-clipboard
+      - run: pnpm build:release
+        env: { ORCA_DIAGNOSTICS_TOKEN_URL: 'https://orca.dev/diagnostics/token' }
+      - name: Package
+        env:
+          ORCA_BUILD_COMMIT: ${{ env.REF }}
+          ORCA_REUSE_PREPARED_NATIVE_RUNTIME: '1'
+          ORCA_BUNDLED_BUN_AOT_RUNTIME: .build/bun-aot-runtime/orca-runtime-linux-x64
+          ORCA_REQUIRE_BUNDLED_BUN_AOT_RUNTIME: '1'
+        run: |
+          sha256sum "$ORCA_BUNDLED_BUN_AOT_RUNTIME"
+          node config/scripts/native-build/node-addons/ensure-native-runtime.mjs --runtime=electron
+          pnpm exec electron-builder --config config/electron-builder.config.cjs --linux deb --x64 --publish never
+          ls -la dist; mkdir up; mv dist/*_amd64.deb up/app.deb
+      - uses: actions/upload-artifact@v7
+        with: { name: app-Linux-X64, path: up, retention-days: 14, compression-level: 0, if-no-files-found: error }
+  windows:
+    runs-on: windows-2022
+    timeout-minutes: 90
+    env: { ORCA_WIN_ADHOC: '1', TrackFileAccess: 'false' }
+    steps:
+      - uses: actions/checkout@v6
+        with: { ref: '${{ env.REF }}', persist-credentials: false }
+      - uses: pnpm/setup@v2
+        with: { install: false }
+      - id: setup-node
+        uses: actions/setup-node@v6
+        with: { node-version-file: package.json, package-manager-cache: false }
+      - shell: bash
+        run: |
+          for h in windows-cli-launcher windows-agent-hook; do node config/scripts/native-build/windows/build-$h.mjs; done
+          for h in orca-terminal-host orca-sidecar; do node config/scripts/native-build/build-$h.mjs; done
+      - run: pnpm install --frozen-lockfile --ignore-scripts
+      - shell: bash
+        run: |
+          pnpm rebuild bun
+          pnpm run --if-present build:packages
+      - uses: ./.github/actions/prepare-native-runtime
+        with: { native-runtime: electron, node-version: '${{ steps.setup-node.outputs.node-version }}', persist-native-cache: 'false' }
+      - uses: ./.github/actions/install-mobile-dependencies
+      - uses: ./.github/actions/build-bun-aot-runtime-asset
+      - shell: bash
+        run: pnpm build:release
+        env: { ORCA_DIAGNOSTICS_TOKEN_URL: 'https://orca.dev/diagnostics/token' }
+      - name: Package
+        shell: bash
+        env:
+          ORCA_BUILD_COMMIT: ${{ env.REF }}
+          ORCA_REUSE_PREPARED_NATIVE_RUNTIME: '1'
+          ORCA_BUNDLED_BUN_AOT_RUNTIME: .build/bun-aot-runtime/orca-runtime-win32-x64.exe
+          ORCA_REQUIRE_BUNDLED_BUN_AOT_RUNTIME: '1'
+        run: |
+          sha256sum "$ORCA_BUNDLED_BUN_AOT_RUNTIME"
+          node config/scripts/native-build/node-addons/ensure-native-runtime.mjs --runtime=electron
+          pnpm exec electron-builder --config config/electron-builder.config.cjs --win --publish never
+          ls -la dist; mkdir up; mv dist/orca-windows-setup.exe up/
+      - uses: actions/upload-artifact@v7
+        with: { name: app-Windows-X64, path: up, retention-days: 14, compression-level: 0, if-no-files-found: error }
