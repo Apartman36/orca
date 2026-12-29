@@ -1,4 +1,4 @@
-# SCRATCH, never merged: the Mac app of the review head, signed ad hoc, without secrets or publishing
+# SCRATCH, never merged: the Mac app of the review head, signed with a throwaway certificate made on the runner, without secrets or publishing
 name: Scratch trim app package Mac
 on:
   push:
@@ -32,6 +32,19 @@ jobs:
     steps:
       - uses: actions/checkout@v6
         with: { ref: '${{ env.REF }}', persist-credentials: false }
+      - name: Make a throwaway signing certificate
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP"; K="$RUNNER_TEMP/scratch.keychain-db"
+          printf '[req]\ndistinguished_name=d\nx509_extensions=x\nprompt=no\n[d]\nCN=Scratch Upgrade Test\n[x]\nbasicConstraints=critical,CA:false\nkeyUsage=critical,digitalSignature\nextendedKeyUsage=critical,codeSigning\n' > c.cnf
+          /usr/bin/openssl req -x509 -newkey rsa:2048 -nodes -days 3 -config c.cnf -keyout k.pem -out c.pem
+          /usr/bin/openssl pkcs12 -export -inkey k.pem -in c.pem -name 'Scratch Upgrade Test' -passout pass:scratch -out c.p12
+          security create-keychain -p scratch "$K"; security set-keychain-settings "$K"; security unlock-keychain -p scratch "$K"
+          security import c.p12 -k "$K" -P scratch -T /usr/bin/codesign
+          security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k scratch "$K" > /dev/null
+          security list-keychains -d user -s "$K" login.keychain-db
+          sudo security add-trusted-cert -d -r trustRoot -p codeSign -k /Library/Keychains/System.keychain c.pem
+          rm k.pem c.p12; security find-identity -v -p codesigning | tee ids.txt; grep -q 'Scratch Upgrade Test' ids.txt
       - uses: pnpm/setup@v2
         with: { install: false }
       - uses: actions/setup-node@v6
@@ -53,11 +66,12 @@ jobs:
           set -euo pipefail
           node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON config/scripts/orcad-distribution/prebuilds/pinned-node-downloads.mjs darwin-${{ matrix.arch }}
           node config/scripts/native-build/node-addons/ensure-native-runtime.mjs --runtime=electron
-          # electron-builder's own ad hoc identity signs nested code first and keeps the config's signIgnore.
-          printf 'const c = require(process.env.GITHUB_WORKSPACE + "/config/electron-builder.config.cjs"); module.exports = { ...c, mac: { ...c.mac, identity: "-" } }' > "$RUNNER_TEMP/adhoc.cjs"
-          pnpm exec electron-builder --config "$RUNNER_TEMP/adhoc.cjs" --mac dir --${{ matrix.arch }} --publish never
+          export CSC_NAME='Scratch Upgrade Test'
+          pnpm exec electron-builder --config config/electron-builder.config.cjs --mac dir --${{ matrix.arch }} --publish never
           app=dist/${{ matrix.dir }}/Orca.app
           codesign --verify --deep --strict --verbose=2 "$app" 2>&1 | tail -5
+          # Orca's terminal service copies itself out of the app only if this line exists; an ad hoc signature has none.
+          for x in "$app" "$app/Contents/Helpers/Orca Agents.app"; do codesign --display -r- "$x" 2>&1 | grep '^designated => '; done
           codesign -dv "$app" 2>&1 | grep -E 'Signature|Identifier|flags'
           shasum -a 256 "$app/Contents/Resources/runtime/bun-aot/orca-runtime"
           mkdir up; ditto -c -k --keepParent "$app" up/app.zip; ls -la up

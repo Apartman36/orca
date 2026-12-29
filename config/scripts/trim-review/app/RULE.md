@@ -49,3 +49,13 @@ Written after rounds 1 to 3 on Linux and Windows (52479508695) had been read:
 - macOS, rounds 1 to 3 on macos-15 and macos-15-intel, NEW signed ad hoc: after a runtime file is replaced, Orca itself keeps helpers on
   Node until a background run of that file 15 s later. Control replaces the file too, so "same as today" covers that step there; the
   start after it must be on Bun. Intel runs without the terminal that prints without pause.
+
+Written after the Mac rounds 1 to 3 (52517097322) had been read:
+
+- By this rule both Macs were NOT PASSED: all steps passed, but every reverse session, and no control session, left the app's
+  crash handler and orca-terminal-host running from inside Orca.app. NEW's running agent was also cut short when the app quit.
+- Cause, a fault of the test package: Orca copies its Mac terminal service out of the app only if the app's signature has a "designated"
+  line. An ad hoc signature has none, so NEW ran the service from inside the app ("prepare-failed; forking from the app" in the log).
+  For the same reason NEW never took over 1.4.326's service in the upgrade sessions.
+- NEW is packaged again, signed with a throwaway self-signed certificate made on the runner. The rounds are run once more as 11 to 13 on
+  macos-15 and macos-15-intel. The checks don't change.
