@@ -5,10 +5,28 @@ on:
     branches: [nwparker/scratch-trim-review]
     paths: [config/scripts/trim-review/app/pkg-mac-go]
 permissions: { contents: read }
-env: { REF: 262074f8a28f6b58a517cbf480c596cb118ca322, ORCA_LOCAL_BUILD_VERSION: 1.4.327-adhoc.202612290100, CSC_IDENTITY_AUTO_DISCOVERY: 'false', ORCA_BACKGROUND_LAUNCH: '1', NODE_OPTIONS: --max-old-space-size=4096 }
+env:
+  {
+    REF: 262074f8a28f6b58a517cbf480c596cb118ca322,
+    ORCA_LOCAL_BUILD_VERSION: 1.4.327-adhoc.202612290100,
+    CSC_IDENTITY_AUTO_DISCOVERY: 'false',
+    ORCA_BACKGROUND_LAUNCH: '1',
+    NODE_OPTIONS: --max-old-space-size=4096
+  }
 jobs:
   mac:
-    strategy: { fail-fast: false, matrix: { include: [{ os: macos-15, arch: arm64, up: ARM64, dir: mac-arm64 }, { os: macos-15-intel, arch: x64, up: X64, dir: mac }] } }
+    strategy:
+      {
+        fail-fast: false,
+        matrix:
+          {
+            include:
+              [
+                { os: macos-15, arch: arm64, up: ARM64, dir: mac-arm64 },
+                { os: macos-15-intel, arch: x64, up: X64, dir: mac }
+              ]
+          }
+      }
     runs-on: ${{ matrix.os }}
     timeout-minutes: 120
     steps:
@@ -35,13 +53,20 @@ jobs:
           set -euo pipefail
           node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON config/scripts/orcad-distribution/prebuilds/pinned-node-downloads.mjs darwin-${{ matrix.arch }}
           node config/scripts/native-build/node-addons/ensure-native-runtime.mjs --runtime=electron
-          pnpm exec electron-builder --config config/electron-builder.config.cjs --mac dir --${{ matrix.arch }} --publish never
+          # electron-builder's own ad hoc identity signs nested code first and keeps the config's signIgnore.
+          printf 'const c = require(process.env.GITHUB_WORKSPACE + "/config/electron-builder.config.cjs"); module.exports = { ...c, mac: { ...c.mac, identity: "-" } }' > "$RUNNER_TEMP/adhoc.cjs"
+          pnpm exec electron-builder --config "$RUNNER_TEMP/adhoc.cjs" --mac dir --${{ matrix.arch }} --publish never
           app=dist/${{ matrix.dir }}/Orca.app
-          if ! codesign --verify --deep --strict "$app"; then
-            echo 'SIGN the outer app ad hoc'; codesign --force --sign - --entitlements resources/build/entitlements.mac.plist "$app"; codesign --verify --deep --strict "$app"
-          fi
+          codesign --verify --deep --strict --verbose=2 "$app" 2>&1 | tail -5
           codesign -dv "$app" 2>&1 | grep -E 'Signature|Identifier|flags'
           shasum -a 256 "$app/Contents/Resources/runtime/bun-aot/orca-runtime"
           mkdir up; ditto -c -k --keepParent "$app" up/app.zip; ls -la up
       - uses: actions/upload-artifact@v7
-        with: { name: 'app-macOS-${{ matrix.up }}', path: up, retention-days: 14, compression-level: 0, if-no-files-found: error }
+        with:
+          {
+            name: 'app-macOS-${{ matrix.up }}',
+            path: up,
+            retention-days: 14,
+            compression-level: 0,
+            if-no-files-found: error
+          }
