@@ -1,7 +1,7 @@
 {
-  "pkgRun": "52509449639",
+  "pkgRun": "52529196583",
   "jobs": [
-    { "os": "macos-15", "rounds": "1 2 3", "kinds": "control upgrade reverse" },
-    { "os": "macos-15-intel", "rounds": "1 2 3", "kinds": "control upgrade reverse" }
+    { "os": "macos-15", "rounds": "11 12 13", "kinds": "control upgrade reverse" },
+    { "os": "macos-15-intel", "rounds": "11 12 13", "kinds": "control upgrade reverse" }
   ]
 }
