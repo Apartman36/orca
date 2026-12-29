@@ -59,7 +59,7 @@ jobs:
           (Xvfb :99 -screen 0 1600x1000x24 > /dev/null 2>&1 &); sleep 2; (DISPLAY=:99 openbox > /dev/null 2>&1 &); echo DISPLAY=:99 >> "$GITHUB_ENV"
       - name: Run
         shell: bash
-        env: { ROUNDS: '${{ matrix.job.rounds }}', KINDS: '${{ matrix.job.kinds }}', SCRIPT: '${{ needs.plan.outputs.script }}' }
+        env: { ROUNDS: '${{ matrix.job.rounds }}', KINDS: '${{ matrix.job.kinds }}', SCRIPT: '${{ needs.plan.outputs.script }}', SEED: '${{ matrix.job.seed }}' }
         run: |
           cd "$LAB/tool"
           for r in $ROUNDS; do

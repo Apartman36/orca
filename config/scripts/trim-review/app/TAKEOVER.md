@@ -28,3 +28,13 @@ A chip where upgrade or reverse took over in fewer than 2 of 3 sessions is NOT P
 A failure stays a failure if main or control has it too; that only says where it comes from. Repeated lines and "preparation timed
 out" (reason=deadline) are counted for each build and not judged. Round 0 tries the script and counts for nothing. Only a named fault
 of the script or the runner allows a round to be run once more.
+
+Written after rounds 21 to 23 (52551779556) had been read:
+
+- arm64: PASS. Intel: NOT PROVEN by this rule, and that verdict stays. No step failed, but no build took over, not even after four
+  opens: the preparation ran out of its time in every one, in NEW, MAIN and v1.4.326 alike.
+- So the takeover itself is still untested on Intel. Rounds 31 to 33 test only that, on macos-15-intel: control, upgrade and reverse as
+  above, except that the script prepares the second version's service copy with the app's own steps (hash, copy, signature check) while
+  the app is closed, so the app finds it ready. How long each step takes is noted, not judged.
+- The checks and the "2 of 3" floor don't change. A PASS here says that the takeover does no harm on Intel when the preparation is done
+  in time. It does not say that an Intel Mac gets that far by itself. If a step fails, main and mainrev are run the same way.

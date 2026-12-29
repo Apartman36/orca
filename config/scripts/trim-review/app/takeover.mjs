@@ -97,6 +97,27 @@ const contents = async (o, T) => {
     500
   )
 }
+/** Prepares the new app's service copy with the app's own steps, but without its 20 s limit. */
+const seed = (ud) => {
+  const ms = {}
+  const run = (name, c, a) => {
+    const t = Date.now(),
+      r = L.sh(c, a)
+    ms[name] = Date.now() - t
+    need(r.status === 0, `${name} ${r.stderr}`)
+    return `${r.stdout}\n${r.stderr}`
+  }
+  const source = join(L.APP, 'Contents/Helpers/Orca Agents.app')
+  const hash = /^CDHash=([0-9a-f]+)$/m.exec(run('cdhash', '/usr/bin/codesign', ['-dvvv', source]))[1]
+  const dir = join(ud, 'daemon-host/macos', `terminal-host-${hash}`, 'app.noindex')
+  need(!fs.existsSync(dir), 'the copy exists already')
+  fs.mkdirSync(dir, { recursive: true, mode: 0o700 })
+  const copy = join(dir, 'Orca Agents.app')
+  run('copy', '/bin/cp', ['-Rc', source, copy])
+  const wanted = /^designated => (.*)$/m.exec(run('requirement', '/usr/bin/codesign', ['--display', '-r-', L.APP]))[1]
+  run('verify', '/usr/bin/codesign', ['--verify', '--strict', '-R', `=${wanted}`, copy])
+  return ms
+}
 const services = (ud) => L.procs().filter((p) => /daemon-entry/.test(p.cmd ?? '') && (p.cmd ?? '').includes(ud))
 /** What this start said about the running service. */
 const decision = (log) => ({
@@ -212,6 +233,9 @@ async function session(kind) {
           need(!q.forced, `the app did not quit ${j(q)}`)
           if (i === 1) {
             e.install = L.install(second)
+          }
+          if (i === 1 && process.env.SEED === '1') {
+            e.seed = seed(o.ud)
           }
           await sleep(1500)
           const mark = o.log.length

@@ -49,6 +49,9 @@ for (const os of [...new Set(all.map((r) => r.os))].sort()) {
           `  round ${r.round} open ${e.i}: ${e.before?.app} ${e.before?.pid} -> ${e.after?.map((d) => `${d.app} ${d.pid}`)}; ${e.said?.took ?? `kept: ${e.said?.kept.join(' | ') || '-'}`}; fallback ${e.said?.fallback.join() || '-'}; ready ${e.ready} ms; missing/repeated ${Object.entries(e.lines ?? {}).map(([w, l]) => `${w} ${l.missing}/${l.repeated}${l.covers ? '' : ' (not back to the quit)'}`).join(', ')}`
         )
       }
+      if (n.opens[0]?.seed) {
+        console.log(`    prepared beforehand, ms ${JSON.stringify(n.opens[0].seed)}`)
+      }
       console.log(`    first start: fallback ${n.first?.fallback?.join() || '-'}; service ${n.service1?.map((x) => x.cmd.slice(0, 110))}`)
     }
     found.forEach((f) => console.log(`  FAIL ${f}`))
