@@ -142,3 +142,15 @@ old v1.4.326, main da8e8100f878d2707900477efd06c6be7897cca0, new 262074f8a28f6b5
 Passes when every UP and OWN line is OK in all three repeats of both directions, and every SPEC log matches old launcher + old supervisor.
 A check that also fails in main-control is reported as main's own; any other failure is a regression until explained. No retries.
 Main's Mac flag "removes nothing" for a program only if building main with and without it gives the same size and segment count.
+
+# Upgrade test, second half (committed before its run)
+
+Same versions: old is published v1.4.326, main da8e8100f878d2707900477efd06c6be7897cca0, new 262074f8a28f6b58a517cbf480c596cb118ca322. Not timing.
+Passes when, in every pairing of old and new:
+- 150 instant exits, 80 exits with code 3 and 20 missing commands all give the right code, with no hang and no process left (Linux, macOS).
+- The scanner: one index opened by three versions in turn finds every session and every line added meanwhile, with 0 failed files, three times.
+- The plugin worker prints exactly what old host with old worker prints.
+- macOS also: terminals, format-on-save, ownership records and the 8 supervisor cases, under the first half's rule. The old Mac orcad is
+  built from the tag, because none is published.
+A difference that main shows in the same pairing is main's own; any other is a regression until explained. No retries.
+Known and excluded: repeated lines when the app reattaches to a very busy terminal; these tests do not measure it.

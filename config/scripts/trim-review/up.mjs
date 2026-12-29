@@ -86,5 +86,6 @@ try {
 } catch (e) { check('run', false, `${e.message} ${err.slice(-1200)}`) }
 if (srv) await stop(srv)
 if (process.platform === 'linux') for (const p of readdirSync('/proc').filter((x) => /^\d+$/.test(x) && Number(x) !== process.pid)) try { if (readFileSync(`/proc/${p}/environ`, 'utf8').includes(`ORCA_USER_DATA=${data}`)) process.kill(Number(p), 'SIGKILL') } catch {}
+if (process.platform === 'darwin') spawnSync('pkill', ['-KILL', '-f', data])
 console.log(`UP ${label} end failed=${failed} dir=${T}`)
 process.exit(failed ? 1 : 0)

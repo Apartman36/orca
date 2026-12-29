@@ -9,7 +9,7 @@ if (mode === 'write') {
   mkdirSync(dir, { recursive: true, mode: 0o700 }); chmodSync(dir, 0o700)
   const quiet = { detached: true, stdio: 'ignore' }
   // The watcher is the leader's child in its own group, as the native owner sets it up.
-  const leader = spawn('sh', ['-c', `setsid sh -c 'while kill -0 '$$' 2>/dev/null; do sleep 0.05; done' >/dev/null 2>&1 & echo $! > "$1"; exec sleep 900`, 'sh', join(dir, 'watcher')], quiet)
+  const leader = spawn('sh', ['-c', `${process.platform === 'darwin' ? "perl -MPOSIX -e 'POSIX::setsid(); exec @ARGV'" : 'setsid'} sh -c 'while kill -0 '$$' 2>/dev/null; do sleep 0.05; done' >/dev/null 2>&1 & echo $! > "$1"; exec sleep 900`, 'sh', join(dir, 'watcher')], quiet)
   await new Promise((r) => setTimeout(r, 500))
   await J.publishProviderOwnership(dir, boot, leader.pid, Number(readFileSync(join(dir, 'watcher'), 'utf8')))
   // Must be left alone by any version: a broken record, and one with an impossible pid.
