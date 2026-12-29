@@ -1,0 +1,47 @@
+# SCRATCH, never merged: the Mac app of the review head, signed ad hoc, without secrets or publishing
+name: Scratch trim app package Mac
+on:
+  push:
+    branches: [nwparker/scratch-trim-review]
+    paths: [config/scripts/trim-review/app/pkg-mac-go]
+permissions: { contents: read }
+env: { REF: 262074f8a28f6b58a517cbf480c596cb118ca322, ORCA_LOCAL_BUILD_VERSION: 1.4.327-adhoc.202612290100, CSC_IDENTITY_AUTO_DISCOVERY: 'false', ORCA_BACKGROUND_LAUNCH: '1', NODE_OPTIONS: --max-old-space-size=4096 }
+jobs:
+  mac:
+    strategy: { fail-fast: false, matrix: { include: [{ os: macos-15, arch: arm64, up: ARM64, dir: mac-arm64 }, { os: macos-15-intel, arch: x64, up: X64, dir: mac }] } }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v6
+        with: { ref: '${{ env.REF }}', persist-credentials: false }
+      - uses: pnpm/setup@v2
+        with: { install: false }
+      - uses: actions/setup-node@v6
+        with: { node-version-file: package.json, package-manager-cache: false }
+      - run: for h in orca-terminal-host orca-sidecar; do node config/scripts/native-build/build-$h.mjs; done
+      - run: bash .github/scripts/install-desktop-dependencies.sh
+      - uses: ./.github/actions/install-mobile-dependencies
+      - run: pnpm build:release
+        env: { ORCA_DIAGNOSTICS_TOKEN_URL: 'https://orca.dev/diagnostics/token' }
+      - uses: ./.github/actions/build-bun-aot-runtime-asset
+        with: { out-dir: '${{ runner.temp }}/bun-aot-runtime' }
+      - name: Package
+        env:
+          ORCA_BUILD_COMMIT: ${{ env.REF }}
+          ORCA_REUSE_PREPARED_NATIVE_RUNTIME: '1'
+          ORCA_BUNDLED_BUN_AOT_RUNTIME: ${{ runner.temp }}/bun-aot-runtime/orca-runtime-darwin-${{ matrix.arch }}
+          ORCA_REQUIRE_BUNDLED_BUN_AOT_RUNTIME: '1'
+        run: |
+          set -euo pipefail
+          node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON config/scripts/orcad-distribution/prebuilds/pinned-node-downloads.mjs darwin-${{ matrix.arch }}
+          node config/scripts/native-build/node-addons/ensure-native-runtime.mjs --runtime=electron
+          pnpm exec electron-builder --config config/electron-builder.config.cjs --mac dir --${{ matrix.arch }} --publish never
+          app=dist/${{ matrix.dir }}/Orca.app
+          if ! codesign --verify --deep --strict "$app"; then
+            echo 'SIGN the outer app ad hoc'; codesign --force --sign - --entitlements resources/build/entitlements.mac.plist "$app"; codesign --verify --deep --strict "$app"
+          fi
+          codesign -dv "$app" 2>&1 | grep -E 'Signature|Identifier|flags'
+          shasum -a 256 "$app/Contents/Resources/runtime/bun-aot/orca-runtime"
+          mkdir up; ditto -c -k --keepParent "$app" up/app.zip; ls -la up
+      - uses: actions/upload-artifact@v7
+        with: { name: 'app-macOS-${{ matrix.up }}', path: up, retention-days: 14, compression-level: 0, if-no-files-found: error }

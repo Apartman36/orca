@@ -189,6 +189,8 @@ export const newProfile = (name) => {
         terminalGpuAcceleration: 'off',
         sidebarSectionsIntro: 'dismissed',
         aiVaultSearch: { enabled: true },
+        // As in a profile that already runs Bun; NEW's version is on the other channel.
+        bunAotRolloutEnrolledChannels: { stable: true, next: true },
         telemetry: { optedIn: false, installId: randomUUID(), existedBeforeTelemetryRelease: false }
       },
       onboarding: { flowVersion: 4, closedAt: 1, outcome: 'completed', lastCompletedStep: 5 },

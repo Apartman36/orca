@@ -36,3 +36,16 @@ Settled after the trial (52474270879, control only), before any counted round:
 - 1.4.326 runs the plugin on its Electron Node at the first start and on Bun later, so answers are compared between Bun runs only.
 - The chat the test adds after the first listing is left out of the session list comparison.
 - Kinds of leftover processes are program names (with Orca's inner program), for Orca's own programs, terminals and agents only.
+
+Written after rounds 1 to 3 on Linux and Windows (52479508695) had been read:
+
+- By this rule both systems were NOT PASSED: in every upgrade and reverse session, and in no control session, the plugin ran on Electron's
+  Node at the first start after the switch. All other steps passed.
+- Cause, a fault of the test: a profile remembers for each update channel (stable, next) that it runs Bun. 1.4.326 is on stable, NEW's
+  test version is on next, so each switch looked like a change of channel. A real update stays on its channel.
+- So those rounds never started NEW, or 1.4.326 after NEW, on Bun directly after the switch. They count only for the steps they passed.
+- Profiles now start with both channels remembered. The check that failed is unchanged: Bun is required at the first start after the
+  switch. The rounds are run once more as 11 to 13 on Linux and Windows. Nothing else in the rule changes.
+- macOS, rounds 1 to 3 on macos-15 and macos-15-intel, NEW signed ad hoc: after a runtime file is replaced, Orca itself keeps helpers on
+  Node until a background run of that file 15 s later. Control replaces the file too, so "same as today" covers that step there; the
+  start after it must be on Bun. Intel runs without the terminal that prints without pause.
